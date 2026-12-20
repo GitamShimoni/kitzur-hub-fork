@@ -8,19 +8,19 @@ from collections.abc import Callable
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from kitzur_contracts.ai_routes import (
+    LECTURE_CARDS,
+    LECTURE_OVERVIEW,
+    LECTURE_RADAR,
+    LECTURE_SUMMARY,
+    LECTURE_TASKS,
+)
 from kitzur_contracts.enums import FailureCode
 from kitzur_contracts.lecture_stream import TranscriptSegmentInput
 from kitzur_contracts.lecture_summary import SummarySectionDraft
 from kitzur_contracts.limits import SUMMARY_SECTIONS_MAX
 from sqlmodel import Session, select
 
-from app.ai_lecture import (
-    LECTURE_CARDS_PATH,
-    LECTURE_OVERVIEW_PATH,
-    LECTURE_RADAR_PATH,
-    LECTURE_SUMMARY_PATH,
-    LECTURE_TASKS_PATH,
-)
 from app.events import ChunkSummarized
 from app.job_payloads import AnalyzeLectureInput
 from app.models.job import JobKind
@@ -95,9 +95,9 @@ class EchoAI(LectureAI):
     def __call__(self, request: httpx.Request) -> httpx.Response:
         """Answer chunk calls by echo and the rest from the queues."""
         path = request.url.path
-        if path == LECTURE_OVERVIEW_PATH:
+        if path == LECTURE_OVERVIEW.path:
             self.overview_seen.set()
-        if path != LECTURE_SUMMARY_PATH:
+        if path != LECTURE_SUMMARY.path:
             return super().__call__(request)
         first = json.loads(request.content)["segments"][0]["segment_index"]
         with self.lock:
@@ -191,7 +191,7 @@ def test_chunk_calls_run_at_most_four_at_once(client: TestClient, course_id: int
 
     assert job["status"] == "done", job["error"]
     assert ai.most == SUMMARY_PARALLEL_CALLS
-    assert ai.bodies(LECTURE_CARDS_PATH) == []
+    assert ai.bodies(LECTURE_CARDS.path) == []
 
 
 def test_chunk_failure_fails_job_without_saving(client: TestClient, course_id: int) -> None:
@@ -241,10 +241,10 @@ def test_a_long_lecture_is_summarized_in_parallel_chunks(
     chunked = sorted(data["index"] for _, kind, data in events if kind == "chunk_summarized")
     assert chunked == [1, 2, 3]
     bodies = sorted(
-        ai.bodies(LECTURE_SUMMARY_PATH), key=lambda b: b["segments"][0]["segment_index"]
+        ai.bodies(LECTURE_SUMMARY.path), key=lambda b: b["segments"][0]["segment_index"]
     )
     assert [len(body["segments"]) for body in bodies] == [9, 9, 2]
-    [overview_request] = ai.bodies(LECTURE_OVERVIEW_PATH)
+    [overview_request] = ai.bodies(LECTURE_OVERVIEW.path)
     assert [s["segment_index"] for s in overview_request["sections"]] == [0, 12, 19]
     with Session(engine) as session:
         saved = session.exec(select(LectureSummary)).one()
@@ -277,7 +277,7 @@ def test_each_chunk_keeps_its_share_of_sections_in_time_order(
 
     assert job["status"] == "done", job["error"]
     share = SUMMARY_SECTIONS_MAX // len(last_of_chunk)
-    assert {body["max_sections"] for body in ai.bodies(LECTURE_SUMMARY_PATH)} == {share}
+    assert {body["max_sections"] for body in ai.bodies(LECTURE_SUMMARY.path)} == {share}
     with Session(engine) as session:
         saved = session.exec(select(LectureSummary)).one()
     starts = [s.start_sec for s in saved.sections]
@@ -306,7 +306,7 @@ def test_a_radar_failure_skips_the_chunks_not_yet_started(
     lecture_id = add_transcript(engine, course_id, [*TRANSCRIPT, *_long_rows(MANY_SEGMENTS)])
     ai = EchoAI(before=lambda: time.sleep(SLOW_CHUNK_SECONDS))
     failed = {"type": "error", "detail": "bad", "code": FailureCode.VALIDATION}
-    ai.queues[LECTURE_RADAR_PATH] = [ndjson(STARTED, failed)]
+    ai.queues[LECTURE_RADAR.path] = [ndjson(STARTED, failed)]
     threads = threading.active_count()
 
     job = analyze(client, lecture_id, ai)
@@ -315,7 +315,7 @@ def test_a_radar_failure_skips_the_chunks_not_yet_started(
     assert job["status"] == "failed"
     assert job_events(engine, job["id"])[-1][1:] == ("failed", {"reason": "ai_bad_output"})
     # Six chunks; only those already in a slot when the radar failed may have started.
-    assert len(ai.bodies(LECTURE_SUMMARY_PATH)) <= SUMMARY_PARALLEL_CALLS
+    assert len(ai.bodies(LECTURE_SUMMARY.path)) <= SUMMARY_PARALLEL_CALLS
 
 
 class LateTasksAI(EchoAI):
@@ -324,11 +324,11 @@ class LateTasksAI(EchoAI):
     def __call__(self, request: httpx.Request) -> httpx.Response:
         """Fail tasks after the overview call arrives; hold the overview until the test ends."""
         path = request.url.path
-        if path == LECTURE_TASKS_PATH:
+        if path == LECTURE_TASKS.path:
             self.overview_seen.wait(WAIT_SECONDS)
             failed = {"type": "error", "detail": "bad", "code": FailureCode.VALIDATION}
             return httpx.Response(200, content=ndjson(STARTED, failed))
-        if path == LECTURE_OVERVIEW_PATH:
+        if path == LECTURE_OVERVIEW.path:
             self.overview_seen.set()
             time.sleep(WAIT_SECONDS)
         return super().__call__(request)
@@ -345,7 +345,7 @@ def test_a_late_tasks_failure_fails_the_job_without_waiting_for_the_overview(
     homework = (TRANSCRIPT[0][0], "תרגיל בית 3 להגשה עד יום ראשון בערב")
     lecture_id = add_transcript(engine, course_id, [*TRANSCRIPT, homework])
     ai = LateTasksAI()
-    ai.queues[LECTURE_RADAR_PATH] = [radar(HITS)]
+    ai.queues[LECTURE_RADAR.path] = [radar(HITS)]
     threads = threading.active_count()
 
     started = time.monotonic()

@@ -6,10 +6,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from kitzur_contracts.ai_mode import AIMode, AIModeStatus
+from kitzur_contracts.ai_routes import MODE_SWITCH
 
 from app import messages
 from app.ai_errors import AIServiceRejected
-from app.ai_mode_calls import AI_MODE_PATH
 from tests.fake_ai import Handler, fake, refused, use_ai
 
 LIVE = AIModeStatus(
@@ -47,7 +47,7 @@ def test_put_mode_sends_the_mode(client: TestClient) -> None:
     response = client.put("/ai/mode", json={"mode": "live"})
     assert response.status_code == 200
     assert AIModeStatus.model_validate(response.json()) == LIVE
-    assert [(r.method, r.url.path) for r in sent] == [("PUT", AI_MODE_PATH)]
+    assert [(r.method, r.url.path) for r in sent] == [("PUT", MODE_SWITCH.path)]
     assert json.loads(sent[0].content) == {"mode": "live"}
 
 

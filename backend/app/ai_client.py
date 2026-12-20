@@ -1,11 +1,21 @@
 """Backend to AI service client: explicit timeouts, typed errors, validated NDJSON events."""
 
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
 from typing import Annotated
 
 import httpx
-from fastapi import Depends, status
+from fastapi import Depends
+from kitzur_contracts.ai_routes import (
+    EMBEDDINGS,
+    EXAM_GENERATE,
+    EXAM_SOLVE,
+    GENERAL_ANSWER,
+    HEALTH,
+    LECTURE_ANSWER,
+    RERANK,
+    TEMPLATE_EXTRACT,
+    AIRoute,
+)
 from kitzur_contracts.ai_stream import (
     Failed,
     GeneralAnswerRequest,
@@ -34,13 +44,16 @@ from kitzur_contracts.template_stream import (
     TemplateResult,
     TemplateStreamEvent,
 )
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter
 
 from app import messages
-from app.ai_errors import AIServiceBadOutput, AIServiceRejected, AIServiceUnavailable
+from app.ai_errors import (
+    AIServiceBadOutput,
+    AIServiceUnavailable,
+)
 from app.ai_lecture import LECTURE_RESULT_EVENTS, LectureAnalysisCalls
 from app.ai_mode_calls import AIModeCalls
-from app.models.common import JsonObject
+from app.ai_wire import mapped_errors, route_payload
 from app.settings import get_settings
 
 # Connect fast, let the model think. "read" limits the gap between stream lines, not the total.
@@ -48,17 +61,6 @@ TIMEOUT = httpx.Timeout(connect=2.0, read=60.0, write=5.0, pool=2.0)
 HEALTH_TIMEOUT = httpx.Timeout(2.0)
 # Search calls sit in front of every answer: a slow one is skipped, not waited for.
 RETRIEVAL_TIMEOUT = httpx.Timeout(15.0, connect=2.0)
-
-# AI service endpoints, and the method every streaming one takes.
-HEALTH_PATH = "/health"
-GENERAL_ANSWER_PATH = "/answer/general"
-LECTURE_ANSWER_PATH = "/answer/lecture"
-TEMPLATE_EXTRACT_PATH = "/templates/extract"
-EXAM_GENERATE_PATH = "/exams/generate-question"
-EXAM_SOLVE_PATH = "/exams/solve-parts"
-EMBEDDINGS_PATH = "/embeddings"
-RERANK_PATH = "/rerank"
-HTTP_POST = "POST"
 
 
 EVENTS: TypeAdapter[StreamEvent] = TypeAdapter(StreamEvent)
@@ -96,7 +98,9 @@ class AIClient(LectureAnalysisCalls, AIModeCalls):
             AIServiceUnavailable: It did not answer with a 2xx in time.
         """
         try:
-            self._http.get(HEALTH_PATH, timeout=HEALTH_TIMEOUT).raise_for_status()
+            self._http.request(
+                HEALTH.method, HEALTH.path, timeout=HEALTH_TIMEOUT
+            ).raise_for_status()
         except httpx.HTTPError as exc:
             raise AIServiceUnavailable(messages.AI_HEALTH_FAILED.format(error=exc)) from exc
 
@@ -114,7 +118,7 @@ class AIClient(LectureAnalysisCalls, AIModeCalls):
             AIServiceBadOutput: 4xx, a line that breaks the contract, or a stream without a result.
         """
         body = GeneralAnswerRequest(question=question)
-        yield from self._stream(GENERAL_ANSWER_PATH, body.model_dump(mode="json"), EVENTS)
+        yield from self._stream(GENERAL_ANSWER, body, EVENTS)
 
     def stream_lecture_answer(
         self, question: str, segments: list[LectureSegmentInput]
@@ -134,7 +138,7 @@ class AIClient(LectureAnalysisCalls, AIModeCalls):
                 result, or an ``error`` event with ``code="validation"``.
         """
         body = LectureAnswerRequest(question=question, segments=segments)
-        yield from self._stream(LECTURE_ANSWER_PATH, body.model_dump(mode="json"), LECTURE_EVENTS)
+        yield from self._stream(LECTURE_ANSWER, body, LECTURE_EVENTS)
 
     def stream_template_extract(
         self, body: TemplateExtractRequest
@@ -152,8 +156,7 @@ class AIClient(LectureAnalysisCalls, AIModeCalls):
             AIServiceBadOutput: 4xx, a line that breaks the contract, a stream without a
                 result, or an ``error`` event with ``code="validation"``.
         """
-        payload = body.model_dump(mode="json")
-        yield from self._stream(TEMPLATE_EXTRACT_PATH, payload, TEMPLATE_EVENTS)
+        yield from self._stream(TEMPLATE_EXTRACT, body, TEMPLATE_EVENTS)
 
     def stream_generate_question(
         self, body: GenerateQuestionRequest
@@ -171,8 +174,7 @@ class AIClient(LectureAnalysisCalls, AIModeCalls):
             AIServiceBadOutput: 4xx, a line that breaks the contract, a stream without a
                 result, or an ``error`` event with ``code="validation"``.
         """
-        payload = body.model_dump(mode="json")
-        yield from self._stream(EXAM_GENERATE_PATH, payload, QUESTION_EVENTS)
+        yield from self._stream(EXAM_GENERATE, body, QUESTION_EVENTS)
 
     def stream_solve_parts(
         self, body: SolvePartsRequest
@@ -190,7 +192,7 @@ class AIClient(LectureAnalysisCalls, AIModeCalls):
             AIServiceBadOutput: 4xx, a line that breaks the contract, a stream without a
                 result, or an ``error`` event with ``code="validation"``.
         """
-        yield from self._stream(EXAM_SOLVE_PATH, body.model_dump(mode="json"), SOLVE_EVENTS)
+        yield from self._stream(EXAM_SOLVE, body, SOLVE_EVENTS)
 
     def embed_texts(self, texts: list[str]) -> EmbedResponse:
         """Embed texts for search, one vector per text; ``enabled=False`` when offline.
@@ -199,7 +201,7 @@ class AIClient(LectureAnalysisCalls, AIModeCalls):
             AIServiceUnavailable: Unreachable, timed out or 5xx.
             AIServiceBadOutput: 4xx, a reply outside the contract, or not one vector per text.
         """
-        reply = self._call(EMBEDDINGS_PATH, EmbedRequest(texts=texts), EmbedResponse)
+        reply = self._call(EMBEDDINGS, EmbedRequest(texts=texts), EmbedResponse)
         if reply.enabled and len(reply.vectors) != len(texts):
             raise AIServiceBadOutput(messages.AI_REPLY_COUNT)
         return reply
@@ -212,33 +214,37 @@ class AIClient(LectureAnalysisCalls, AIModeCalls):
             AIServiceBadOutput: 4xx, a reply outside the contract, or not one score per excerpt.
         """
         body = RerankRequest(query=query, documents=documents)
-        reply = self._call(RERANK_PATH, body, RerankResponse)
+        reply = self._call(RERANK, body, RerankResponse)
         if reply.enabled and len(reply.scores) != len(documents):
             raise AIServiceBadOutput(messages.AI_REPLY_COUNT)
         return reply
 
-    def _call[R: BaseModel](
-        self, path: str, body: BaseModel | None, reply: type[R], method: str = HTTP_POST
-    ) -> R:
-        """Send a JSON request (POST by default) and validate the reply, with the search timeout."""
-        with _mapped_errors():
-            payload = None if body is None else body.model_dump(mode="json")
-            response = self._http.request(method, path, json=payload, timeout=RETRIEVAL_TIMEOUT)
+    def _call[R: BaseModel](self, route: AIRoute, body: BaseModel | None, reply: type[R]) -> R:
+        """Send a JSON request to ``route`` and validate the reply, with the search timeout."""
+        payload = route_payload(route, body)
+        with mapped_errors():
+            response = self._http.request(
+                route.method, route.path, json=payload, timeout=RETRIEVAL_TIMEOUT
+            )
             response.raise_for_status()
             return reply.model_validate_json(response.content)
 
-    def _stream[E](self, path: str, payload: JsonObject, events: TypeAdapter[E]) -> Iterator[E]:
-        """POST to a streaming endpoint and yield validated events until the result.
+    def _stream[E](self, route: AIRoute, body: BaseModel, events: TypeAdapter[E]) -> Iterator[E]:
+        """Send ``body`` to a streaming endpoint and yield validated events until the result.
 
         Args:
-            path: Endpoint path.
-            payload: JSON body.
+            route: The endpoint.
+            body: Its request, an instance of ``route.request``.
             events: Validator for one stream line of this endpoint.
 
         Yields:
             Validated events, ending with the ``result``.
         """
-        with _mapped_errors(), self._http.stream(HTTP_POST, path, json=payload) as response:
+        payload = route_payload(route, body)
+        with (
+            mapped_errors(),
+            self._http.stream(route.method, route.path, json=payload) as response,
+        ):
             response.raise_for_status()
             for line in response.iter_lines():
                 if not line:
@@ -254,29 +260,6 @@ class AIClient(LectureAnalysisCalls, AIModeCalls):
                 if isinstance(event, (*RESULT_EVENTS, *LECTURE_RESULT_EVENTS)):
                     return
         raise AIServiceBadOutput(messages.AI_STREAM_WITHOUT_RESULT)
-
-
-@contextmanager
-def _mapped_errors() -> Iterator[None]:
-    """Turn transport, status and contract failures into the two AI service errors.
-
-    Developer note: ``HTTPStatusError`` is a subclass of ``HTTPError``, so it must be
-    caught first; otherwise every 4xx would turn into a 503 instead of a 502.
-    """
-    try:
-        yield
-    except httpx.HTTPStatusError as exc:
-        code = exc.response.status_code
-        text = messages.AI_RETURNED_STATUS.format(code=code)
-        if httpx.codes.is_server_error(code):
-            raise AIServiceUnavailable(text) from exc
-        if code == status.HTTP_400_BAD_REQUEST:
-            raise AIServiceRejected(text) from exc
-        raise AIServiceBadOutput(text) from exc
-    except httpx.HTTPError as exc:
-        raise AIServiceUnavailable(messages.AI_UNREACHABLE.format(error=exc)) from exc
-    except ValidationError as exc:
-        raise AIServiceBadOutput(messages.AI_EVENT_BROKE_CONTRACT) from exc
 
 
 def get_ai_factory() -> Callable[[], AIClient]:

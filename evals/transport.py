@@ -13,7 +13,7 @@ from pathlib import Path
 from threading import Lock
 
 import httpx
-from app.ai_client import HEALTH_PATH
+from kitzur_contracts.ai_routes import HEALTH
 
 from evals import messages
 from evals.recording_files import (
@@ -162,7 +162,7 @@ class RecordingTransport(CaseTransport):
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         """Forward the call, record its request hash, status, content type and body."""
-        if request.url.path == HEALTH_PATH:
+        if request.url.path == HEALTH.path:
             return self._inner.handle_request(request)
         request.headers[ACCEPT_ENCODING] = IDENTITY
         content = request.read()

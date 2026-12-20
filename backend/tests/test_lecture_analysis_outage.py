@@ -9,15 +9,11 @@ from datetime import timedelta
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from kitzur_contracts.ai_routes import LECTURE_OVERVIEW, LECTURE_RADAR, LECTURE_SUMMARY
 from sqlalchemy import Engine
 from sqlmodel import Session, select
 
 from app.ai_client import TIMEOUT
-from app.ai_lecture import (
-    LECTURE_OVERVIEW_PATH,
-    LECTURE_RADAR_PATH,
-    LECTURE_SUMMARY_PATH,
-)
 from app.events import FailureReason
 from app.job_payloads import AnalyzeLectureInput
 from app.models.job import Job, JobKind, JobStatus
@@ -106,7 +102,7 @@ def test_a_failed_overview_is_retried_without_repeating_the_chunks(
     job = analyze(client, lecture_id, ai)
 
     assert job["status"] == "done", job["error"]
-    assert _paths(ai) == {LECTURE_SUMMARY_PATH: 3, LECTURE_OVERVIEW_PATH: 2}
+    assert _paths(ai) == {LECTURE_SUMMARY.path: 3, LECTURE_OVERVIEW.path: 2}
     assert _summaries(engine) == 1
     assert "retry_scheduled" not in [kind for _, kind, _ in job_events(engine, job["id"])]
 
@@ -123,8 +119,8 @@ def test_an_overview_that_stays_down_fails_the_attempt_after_the_retry_budget(
 
     assert job["status"] == "queued"
     assert _paths(ai) == {
-        LECTURE_SUMMARY_PATH: 3,
-        LECTURE_OVERVIEW_PATH: 1 + outage.OUTAGE_RETRIES_MAX,
+        LECTURE_SUMMARY.path: 3,
+        LECTURE_OVERVIEW.path: 1 + outage.OUTAGE_RETRIES_MAX,
     }
     assert _summaries(engine) == 0
 
@@ -164,7 +160,7 @@ class SlowOverviewAI(LectureAI):
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         """Move the clock during the first overview call."""
-        first = request.url.path == LECTURE_OVERVIEW_PATH and not self.bodies(LECTURE_OVERVIEW_PATH)
+        first = request.url.path == LECTURE_OVERVIEW.path and not self.bodies(LECTURE_OVERVIEW.path)
         response = super().__call__(request)
         if first:
             self.clock.advance(self.seconds)
@@ -182,7 +178,7 @@ def test_no_retry_starts_after_the_time_limit(client: TestClient, course_id: int
         analyze_lecture(ctx)
 
     assert failure.value.reason is FailureReason.TIMEOUT
-    assert _paths(ai)[LECTURE_OVERVIEW_PATH] == 1
+    assert _paths(ai)[LECTURE_OVERVIEW.path] == 1
 
 
 def test_the_lease_is_renewed_before_a_retry(client: TestClient, course_id: int) -> None:
@@ -196,7 +192,7 @@ def test_the_lease_is_renewed_before_a_retry(client: TestClient, course_id: int)
 
     def watched(request: httpx.Request) -> httpx.Response:
         """Read the lease when an overview call arrives."""
-        if request.url.path == LECTURE_OVERVIEW_PATH:
+        if request.url.path == LECTURE_OVERVIEW.path:
             with Session(engine) as session:
                 job = session.get(Job, ctx.lease.job_id)
                 assert job is not None and job.lease_until is not None
@@ -205,7 +201,7 @@ def test_the_lease_is_renewed_before_a_retry(client: TestClient, course_id: int)
 
     analyze_lecture(replace(ctx, make_ai=lambda: fake(watched)))
 
-    assert _paths(ai)[LECTURE_OVERVIEW_PATH] == 2 and _paths(ai)[LECTURE_RADAR_PATH] == 1
+    assert _paths(ai)[LECTURE_OVERVIEW.path] == 2 and _paths(ai)[LECTURE_RADAR.path] == 1
     assert leases[-1] == timedelta(seconds=settings.lease_seconds)
 
 
@@ -222,7 +218,7 @@ def test_a_call_that_hangs_until_its_timeout_keeps_the_job(
 
     def hanging(request: httpx.Request) -> httpx.Response:
         """Let the first overview call hang for as long as the client allows."""
-        if request.url.path == LECTURE_OVERVIEW_PATH and not swept:
+        if request.url.path == LECTURE_OVERVIEW.path and not swept:
             assert TIMEOUT.connect is not None and TIMEOUT.read is not None
             clock.advance(TIMEOUT.connect + TIMEOUT.read)
             swept.append(sweep_expired(engine, settings, clock, lambda _: True))
@@ -233,7 +229,7 @@ def test_a_call_that_hangs_until_its_timeout_keeps_the_job(
     complete(engine, ctx.lease, done, clock)
 
     assert swept == [0]
-    assert _paths(ai) == {LECTURE_SUMMARY_PATH: 3, LECTURE_OVERVIEW_PATH: 1}
+    assert _paths(ai) == {LECTURE_SUMMARY.path: 3, LECTURE_OVERVIEW.path: 1}
     assert _summaries(engine) == 1
     with Session(engine) as session:
         job = session.get(Job, ctx.lease.job_id)

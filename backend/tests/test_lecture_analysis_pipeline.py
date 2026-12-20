@@ -2,14 +2,11 @@
 
 import pytest
 from fastapi.testclient import TestClient
+from kitzur_contracts.ai_routes import LECTURE_CARDS, LECTURE_RADAR
 from kitzur_contracts.enums import QuestionSource
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
-from app.ai_lecture import (
-    LECTURE_CARDS_PATH,
-    LECTURE_RADAR_PATH,
-)
 from app.job_payloads import AnalyzeLectureInput
 from app.models.job import JobKind
 from app.models.lecture_analysis import LectureSummary, RadarHit
@@ -110,11 +107,11 @@ def test_full_analysis_saves_grounded_rows_with_exact_events(
     ]
     modes = sorted(data["mode"] for kind, data in middle if kind == "ai_request_sent")
     assert modes == ["lecture_radar", "lecture_summary", "lecture_summary_overview"]
-    [request] = ai.bodies(LECTURE_RADAR_PATH)
+    [request] = ai.bodies(LECTURE_RADAR.path)
     [window] = request["candidates"]
     assert window["matched_indices"] == [1, 2, 3]
     assert [s["speaker"] for s in window["segments"]][:2] == ["lecturer", "student"]
-    assert ai.bodies(LECTURE_CARDS_PATH) == []
+    assert ai.bodies(LECTURE_CARDS.path) == []
 
     saved = _summary_row(engine, lecture_id)
     assert saved is not None and saved.overview == "סקירה"
@@ -146,7 +143,7 @@ def test_a_lecture_without_cues_skips_the_radar_call(client: TestClient, course_
         ("radar_scanned", {"segments": 2, "candidates": 0, "candidate_marks": []}),
         ("radar_classified", {"candidates": 0, "hits": 0, "hit_marks": []}),
     ]
-    assert ai.bodies(LECTURE_RADAR_PATH) == []
+    assert ai.bodies(LECTURE_RADAR.path) == []
     assert job["result"]["radar_hits"] == 0 and _hits(engine) == []
 
 
@@ -217,7 +214,7 @@ def test_rerun_keeps_every_question(client: TestClient, course_id: int) -> None:
     assert [h.segment_index for h in _hits(engine)] == [3]
     assert {q.id: q.source for q in _questions(engine)} == before
     assert before[manual["id"]] == QuestionSource.MANUAL
-    assert rerun.bodies(LECTURE_CARDS_PATH) == []
+    assert rerun.bodies(LECTURE_CARDS.path) == []
 
 
 def test_lost_lease_saves_nothing(client: TestClient, course_id: int) -> None:

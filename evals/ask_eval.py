@@ -1,8 +1,8 @@
 """The ask-the-lecture suite: each question through the real ``ask_lecture`` pipeline."""
 
-from app.ai_client import LECTURE_ANSWER_PATH
 from app.job_payloads import AskLectureInput, AskLectureResult
 from app.models.job import JobKind
+from kitzur_contracts.ai_routes import LECTURE_ANSWER
 from kitzur_contracts.ai_stream import LectureAnswerRequest, LectureSegmentInput
 
 from evals import messages
@@ -31,7 +31,7 @@ def excerpts_sent(transport: CaseTransport) -> list[LectureSegmentInput]:
     return [
         segment
         for request in transport.sent
-        if request.url.path == LECTURE_ANSWER_PATH
+        if request.url.path == LECTURE_ANSWER.path
         for segment in LectureAnswerRequest.model_validate_json(request.content).segments
     ]
 

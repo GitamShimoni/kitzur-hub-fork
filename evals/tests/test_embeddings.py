@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import httpx
-from app.ai_client import EMBEDDINGS_PATH, GENERAL_ANSWER_PATH, HEALTH_PATH, RERANK_PATH
+from kitzur_contracts.ai_routes import EMBEDDINGS, GENERAL_ANSWER, HEALTH, RERANK
 from kitzur_contracts.search import EmbedRequest
 
 from evals.ask_eval import run_ask
@@ -39,16 +39,16 @@ def _stream(*events: dict) -> httpx.Response:
 def _service(request: httpx.Request) -> httpx.Response:
     """A fake AI service with embeddings on: one vector per text, no reranker, refusals."""
     path = request.url.path
-    if path == HEALTH_PATH:
+    if path == HEALTH.path:
         return httpx.Response(200, json={"status": "ok"})
-    if path == EMBEDDINGS_PATH:
+    if path == EMBEDDINGS.path:
         texts = EmbedRequest.model_validate_json(request.content).texts
         return httpx.Response(
             200, json={"enabled": True, "model": "m", "vectors": [VECTOR] * len(texts)}
         )
-    if path == RERANK_PATH:
+    if path == RERANK.path:
         return httpx.Response(200, json={"enabled": False, "model": "m", "scores": []})
-    if path == GENERAL_ANSWER_PATH:
+    if path == GENERAL_ANSWER.path:
         return _stream(STARTED, GENERAL)
     return _stream(STARTED, REFUSAL)
 
@@ -58,7 +58,7 @@ def _texts_embedded(transport: CaseTransport) -> list[int]:
     return [
         len(EmbedRequest.model_validate_json(request.content).texts)
         for request in transport.sent
-        if request.url.path == EMBEDDINGS_PATH
+        if request.url.path == EMBEDDINGS.path
     ]
 
 

@@ -7,6 +7,14 @@ mapping and event validation to ``AIClient._stream``.
 
 from collections.abc import Iterator
 
+from kitzur_contracts.ai_routes import (
+    LECTURE_CARDS,
+    LECTURE_OVERVIEW,
+    LECTURE_RADAR,
+    LECTURE_SUMMARY,
+    LECTURE_TASKS,
+    AIRoute,
+)
 from kitzur_contracts.ai_stream import Progress, Started, ValidatorRetry
 from kitzur_contracts.lecture_stream import (
     LectureSummaryRequest,
@@ -25,15 +33,7 @@ from kitzur_contracts.lecture_stream import (
     SummaryOverviewResult,
     SummaryOverviewStreamEvent,
 )
-from pydantic import TypeAdapter
-
-from app.models.common import JsonObject
-
-LECTURE_RADAR_PATH = "/lecture/radar"
-LECTURE_SUMMARY_PATH = "/lecture/summary"
-LECTURE_OVERVIEW_PATH = "/lecture/summary/overview"
-LECTURE_CARDS_PATH = "/lecture/cards"
-LECTURE_TASKS_PATH = "/lecture/tasks"
+from pydantic import BaseModel, TypeAdapter
 
 RADAR_EVENTS: TypeAdapter[RadarStreamEvent] = TypeAdapter(RadarStreamEvent)
 SUMMARY_EVENTS: TypeAdapter[LectureSummaryStreamEvent] = TypeAdapter(LectureSummaryStreamEvent)
@@ -52,7 +52,7 @@ LECTURE_RESULT_EVENTS = (
 class LectureAnalysisCalls:
     """The five streaming lecture analysis endpoints of the AI service."""
 
-    def _stream[E](self, path: str, payload: JsonObject, events: TypeAdapter[E]) -> Iterator[E]:
+    def _stream[E](self, route: AIRoute, body: BaseModel, events: TypeAdapter[E]) -> Iterator[E]:
         """Stream one endpoint's validated events; ``AIClient`` implements it.
 
         Raises:
@@ -71,7 +71,7 @@ class LectureAnalysisCalls:
         Yields:
             ``started``, ``progress`` and ``validator_retry`` events, then exactly one ``result``.
         """
-        yield from self._stream(LECTURE_RADAR_PATH, body.model_dump(mode="json"), RADAR_EVENTS)
+        yield from self._stream(LECTURE_RADAR, body, RADAR_EVENTS)
 
     def stream_lecture_summary(
         self, body: LectureSummaryRequest
@@ -84,8 +84,7 @@ class LectureAnalysisCalls:
         Yields:
             ``started``, ``progress`` and ``validator_retry`` events, then exactly one ``result``.
         """
-        payload = body.model_dump(mode="json")
-        yield from self._stream(LECTURE_SUMMARY_PATH, payload, SUMMARY_EVENTS)
+        yield from self._stream(LECTURE_SUMMARY, body, SUMMARY_EVENTS)
 
     def stream_summary_overview(
         self, body: SummaryOverviewRequest
@@ -98,8 +97,7 @@ class LectureAnalysisCalls:
         Yields:
             ``started``, ``progress`` and ``validator_retry`` events, then exactly one ``result``.
         """
-        payload = body.model_dump(mode="json")
-        yield from self._stream(LECTURE_OVERVIEW_PATH, payload, OVERVIEW_EVENTS)
+        yield from self._stream(LECTURE_OVERVIEW, body, OVERVIEW_EVENTS)
 
     def stream_practice_cards(
         self, body: PracticeCardsRequest
@@ -112,7 +110,7 @@ class LectureAnalysisCalls:
         Yields:
             ``started``, ``progress`` and ``validator_retry`` events, then exactly one ``result``.
         """
-        yield from self._stream(LECTURE_CARDS_PATH, body.model_dump(mode="json"), CARDS_EVENTS)
+        yield from self._stream(LECTURE_CARDS, body, CARDS_EVENTS)
 
     def stream_lecture_tasks(
         self, body: LectureTasksRequest
@@ -125,4 +123,4 @@ class LectureAnalysisCalls:
         Yields:
             ``started``, ``progress`` and ``validator_retry`` events, then exactly one ``result``.
         """
-        yield from self._stream(LECTURE_TASKS_PATH, body.model_dump(mode="json"), TASKS_EVENTS)
+        yield from self._stream(LECTURE_TASKS, body, TASKS_EVENTS)

@@ -11,6 +11,7 @@ from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
+from kitzur_contracts.ai_routes import EMBEDDINGS, RERANK
 from kitzur_contracts.search import EmbedRequest, EmbedResponse, RerankRequest, RerankResponse
 from pydantic import BaseModel, Field, ValidationError
 
@@ -153,7 +154,7 @@ async def _post[R: BaseModel](
 router = APIRouter(tags=["search"])
 
 
-@router.post("/embeddings", response_model=EmbedResponse)
+@router.post(EMBEDDINGS.path, response_model=EmbedResponse)
 async def embeddings(
     body: EmbedRequest, settings: SettingsDep, transport: TransportDep
 ) -> EmbedResponse:
@@ -185,7 +186,7 @@ async def embeddings(
         raise _bad_reply() from exc
 
 
-@router.post("/rerank", response_model=RerankResponse)
+@router.post(RERANK.path, response_model=RerankResponse)
 async def rerank(
     body: RerankRequest, settings: SettingsDep, transport: TransportDep
 ) -> RerankResponse:

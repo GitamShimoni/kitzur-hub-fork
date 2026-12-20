@@ -6,19 +6,14 @@ the length limit); it only names the endpoint and leaves transport and error map
 """
 
 from kitzur_contracts.ai_mode import AIMode, AIModeStatus, AIModeUpdate
+from kitzur_contracts.ai_routes import MODE_READ, MODE_SWITCH, AIRoute
 from pydantic import BaseModel
-
-AI_MODE_PATH = "/mode"
-HTTP_GET = "GET"
-HTTP_PUT = "PUT"
 
 
 class AIModeCalls:
     """The AI service's ``GET`` and ``PUT /mode`` endpoints."""
 
-    def _call[R: BaseModel](
-        self, path: str, body: BaseModel | None, reply: type[R], method: str
-    ) -> R:
+    def _call[R: BaseModel](self, route: AIRoute, body: BaseModel | None, reply: type[R]) -> R:
         """Send one JSON request and validate the reply; ``AIClient`` implements it.
 
         Raises:
@@ -33,7 +28,7 @@ class AIModeCalls:
             AIServiceUnavailable: Unreachable, timed out or 5xx.
             AIServiceBadOutput: 4xx or a reply outside the contract.
         """
-        return self._call(AI_MODE_PATH, None, AIModeStatus, HTTP_GET)
+        return self._call(MODE_READ, None, AIModeStatus)
 
     def set_mode(self, mode: AIMode) -> AIModeStatus:
         """Switch the AI service to ``mode`` and return its status after the switch.
@@ -43,4 +38,4 @@ class AIModeCalls:
             AIServiceUnavailable: Unreachable, timed out or 5xx.
             AIServiceBadOutput: Another 4xx or a reply outside the contract.
         """
-        return self._call(AI_MODE_PATH, AIModeUpdate(mode=mode), AIModeStatus, HTTP_PUT)
+        return self._call(MODE_SWITCH, AIModeUpdate(mode=mode), AIModeStatus)

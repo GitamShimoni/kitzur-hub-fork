@@ -5,6 +5,21 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.responses import StreamingResponse
 from kitzur_contracts.ai_mode import AIModeStatus, AIModeUpdate
+from kitzur_contracts.ai_routes import (
+    EXAM_GENERATE,
+    EXAM_SOLVE,
+    GENERAL_ANSWER,
+    HEALTH,
+    LECTURE_ANSWER,
+    LECTURE_CARDS,
+    LECTURE_OVERVIEW,
+    LECTURE_RADAR,
+    LECTURE_SUMMARY,
+    LECTURE_TASKS,
+    MODE_READ,
+    MODE_SWITCH,
+    TEMPLATE_EXTRACT,
+)
 from kitzur_contracts.ai_stream import (
     GeneralAnswerRequest,
     LectureAnswerRequest,
@@ -43,7 +58,7 @@ app.include_router(retrieval.router)
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 
-@app.get("/health", tags=["health"])
+@app.get(HEALTH.path, tags=["health"])
 def health() -> dict[str, str]:
     """Report that the process is up.
 
@@ -53,7 +68,7 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/mode", tags=["mode"])
+@app.get(MODE_READ.path, tags=["mode"])
 def get_mode(settings: SettingsDep) -> AIModeStatus:
     """Report the mode new runs use and whether live mode can be switched on.
 
@@ -66,7 +81,7 @@ def get_mode(settings: SettingsDep) -> AIModeStatus:
     return mode.mode_status(settings)
 
 
-@app.put("/mode", tags=["mode"])
+@app.put(MODE_SWITCH.path, tags=["mode"])
 def put_mode(body: AIModeUpdate, settings: SettingsDep) -> AIModeStatus:
     """Switch every new run to offline or live models, without a restart.
 
@@ -88,7 +103,7 @@ def put_mode(body: AIModeUpdate, settings: SettingsDep) -> AIModeStatus:
         ) from exc
 
 
-@app.post("/answer/general", tags=["agents"])
+@app.post(GENERAL_ANSWER.path, tags=["agents"])
 async def answer_general(body: GeneralAnswerRequest) -> StreamingResponse:
     """Stream a short general answer to a question the lectures did not cover.
 
@@ -101,7 +116,7 @@ async def answer_general(body: GeneralAnswerRequest) -> StreamingResponse:
     return StreamingResponse(general_answer_events(body.question), media_type=NDJSON)
 
 
-@app.post("/answer/lecture", tags=["agents"])
+@app.post(LECTURE_ANSWER.path, tags=["agents"])
 async def answer_lecture(body: LectureAnswerRequest) -> StreamingResponse:
     """Stream an answer grounded in the given lecture excerpts, with citations.
 
@@ -114,7 +129,7 @@ async def answer_lecture(body: LectureAnswerRequest) -> StreamingResponse:
     return StreamingResponse(lecture_answer_events(body), media_type=NDJSON)
 
 
-@app.post("/templates/extract", tags=["agents"])
+@app.post(TEMPLATE_EXTRACT.path, tags=["agents"])
 async def extract_template(body: TemplateExtractRequest) -> StreamingResponse:
     """Stream an exam template extracted from a course's past exams.
 
@@ -127,7 +142,7 @@ async def extract_template(body: TemplateExtractRequest) -> StreamingResponse:
     return StreamingResponse(template_extract_events(body), media_type=NDJSON)
 
 
-@app.post("/exams/generate-question", tags=["agents"])
+@app.post(EXAM_GENERATE.path, tags=["agents"])
 async def generate_question(body: GenerateQuestionRequest) -> StreamingResponse:
     """Stream one mock exam question written from its template question.
 
@@ -141,7 +156,7 @@ async def generate_question(body: GenerateQuestionRequest) -> StreamingResponse:
     return StreamingResponse(generate_question_events(body), media_type=NDJSON)
 
 
-@app.post("/exams/solve-parts", tags=["agents"])
+@app.post(EXAM_SOLVE.path, tags=["agents"])
 async def solve_parts(body: SolvePartsRequest) -> StreamingResponse:
     """Stream an independent solution of a question's choice and final parts, without keys.
 
@@ -154,7 +169,7 @@ async def solve_parts(body: SolvePartsRequest) -> StreamingResponse:
     return StreamingResponse(solve_parts_events(body), media_type=NDJSON)
 
 
-@app.post("/lecture/radar", tags=["agents"])
+@app.post(LECTURE_RADAR.path, tags=["agents"])
 async def lecture_radar(body: RadarClassifyRequest) -> StreamingResponse:
     """Stream the exam hints confirmed among a lecture's regex candidate windows.
 
@@ -167,7 +182,7 @@ async def lecture_radar(body: RadarClassifyRequest) -> StreamingResponse:
     return StreamingResponse(radar_classify_events(body), media_type=NDJSON)
 
 
-@app.post("/lecture/summary", tags=["agents"])
+@app.post(LECTURE_SUMMARY.path, tags=["agents"])
 async def lecture_summary(body: LectureSummaryRequest) -> StreamingResponse:
     """Stream Kitzur-style summary sections written from one transcript chunk.
 
@@ -180,7 +195,7 @@ async def lecture_summary(body: LectureSummaryRequest) -> StreamingResponse:
     return StreamingResponse(lecture_summary_events(body), media_type=NDJSON)
 
 
-@app.post("/lecture/summary/overview", tags=["agents"])
+@app.post(LECTURE_OVERVIEW.path, tags=["agents"])
 async def lecture_summary_overview(body: SummaryOverviewRequest) -> StreamingResponse:
     """Stream one overview paragraph and a glossary written over all of a lecture's sections.
 
@@ -193,7 +208,7 @@ async def lecture_summary_overview(body: SummaryOverviewRequest) -> StreamingRes
     return StreamingResponse(summary_overview_events(body), media_type=NDJSON)
 
 
-@app.post("/lecture/cards", tags=["agents"])
+@app.post(LECTURE_CARDS.path, tags=["agents"])
 async def lecture_cards(body: PracticeCardsRequest) -> StreamingResponse:
     """Stream grounded multiple-choice flashcards written from a lecture.
 
@@ -206,7 +221,7 @@ async def lecture_cards(body: PracticeCardsRequest) -> StreamingResponse:
     return StreamingResponse(practice_cards_events(body), media_type=NDJSON)
 
 
-@app.post("/lecture/tasks", tags=["agents"])
+@app.post(LECTURE_TASKS.path, tags=["agents"])
 async def lecture_tasks(body: LectureTasksRequest) -> StreamingResponse:
     """Stream grounded student assignments and deadlines extracted from a lecture.
 

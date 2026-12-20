@@ -7,8 +7,9 @@ from dataclasses import dataclass, field
 import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from kitzur_contracts.ai_routes import EMBEDDINGS, RERANK
 
-from app.ai_client import EMBEDDINGS_PATH, RERANK_PATH, AIClient, get_ai_factory
+from app.ai_client import AIClient, get_ai_factory
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
@@ -96,7 +97,7 @@ class SearchAI:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         """Handle ``/embeddings`` and ``/rerank`` requests."""
         body = json.loads(request.content)
-        if request.url.path == EMBEDDINGS_PATH:
+        if request.url.path == EMBEDDINGS.path:
             texts: list[str] = body["texts"]
             self.embed_calls.append(texts)
             if self.embed_error is not None:
@@ -107,7 +108,7 @@ class SearchAI:
                 200,
                 json={"enabled": True, "model": self.embed_model, "vectors": self.embed(texts)},
             )
-        if request.url.path == RERANK_PATH:
+        if request.url.path == RERANK.path:
             query: str = body["query"]
             docs: list[str] = body["documents"]
             self.rerank_calls.append((query, docs))

@@ -9,10 +9,10 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from kitzur_contracts.ai_routes import LECTURE_CARDS, LECTURE_OVERVIEW
 from sqlalchemy import Engine
 from sqlmodel import Session, select
 
-from app.ai_lecture import LECTURE_CARDS_PATH, LECTURE_OVERVIEW_PATH
 from app.models.lecture import Lecture
 from app.models.lecture_analysis import LectureSummary, RadarHit
 from app.models.question import Question
@@ -132,7 +132,7 @@ def test_a_late_analysis_is_not_saved_on_the_next_lecture(
     wrong = add_transcript(engine, course_id, TRANSCRIPT)
     start = partial(client.post, f"/lectures/{wrong}/analyze")
     swap = _swap_by_api(client, course_id, wrong, start)
-    use_ai(client, SwapDuringCall(happy_ai("הלא נכון"), LECTURE_OVERVIEW_PATH, swap))
+    use_ai(client, SwapDuringCall(happy_ai("הלא נכון"), LECTURE_OVERVIEW.path, swap))
     job_id = start().json()["id"]
 
     _run_worker(client)
@@ -175,7 +175,7 @@ def test_a_job_waiting_to_repeat_a_call_ends_with_its_lecture(
     assert (job["status"], job["error"]) == ("failed", GONE.format(wrong))
     assert [kind for _, kind, _ in job_events(engine, job_id)][-1] == "failed"
     assert _saved_rows(engine) == []
-    assert len(ai.bodies(LECTURE_OVERVIEW_PATH)) == 1
+    assert len(ai.bodies(LECTURE_OVERVIEW.path)) == 1
 
 
 def test_late_practice_cards_are_not_saved_on_the_next_lecture(
@@ -187,7 +187,7 @@ def test_late_practice_cards_are_not_saved_on_the_next_lecture(
     body = {**PRACTICE, "lecture_id": wrong}
     start = partial(client.post, f"/courses/{course_id}/practice/generate", json=body)
     swap = _swap_by_api(client, course_id, wrong, start)
-    use_ai(client, SwapDuringCall(LectureAI([], [], [cards(CARDS)]), LECTURE_CARDS_PATH, swap))
+    use_ai(client, SwapDuringCall(LectureAI([], [], [cards(CARDS)]), LECTURE_CARDS.path, swap))
     job_id = start().json()["id"]
 
     _run_worker(client)
@@ -208,7 +208,7 @@ def test_a_save_checks_the_transcript_it_was_made_from(
     engine = engine_of(client)
     wrong = add_transcript(engine, course_id, TRANSCRIPT)
     swap = _swap_in_database(engine, course_id, wrong)
-    path = LECTURE_CARDS_PATH if practice else LECTURE_OVERVIEW_PATH
+    path = LECTURE_CARDS.path if practice else LECTURE_OVERVIEW.path
     use_ai(client, SwapDuringCall(happy_ai(), path, swap))
     if practice:
         response = client.post(f"/courses/{course_id}/practice/generate", json=PRACTICE)

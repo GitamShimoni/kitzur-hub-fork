@@ -1,9 +1,9 @@
 """Kitzur study parts: chunk admin, class Q&A and notes reach the overview call and the save."""
 
 from fastapi.testclient import TestClient
+from kitzur_contracts.ai_routes import LECTURE_OVERVIEW
 from kitzur_contracts.limits import CHUNK_CLASS_QA_MAX, CLASS_QA_MAX
 
-from app.ai_lecture import LECTURE_OVERVIEW_PATH
 from tests.fake_ai import ndjson
 from tests.lecture_analysis_helpers import (
     STARTED,
@@ -65,7 +65,7 @@ def test_chunk_extras_reach_the_overview_and_the_saved_summary(
     job = analyze(client, lecture_id, ai)
 
     assert job["status"] == "done", job["error"]
-    [request] = ai.bodies(LECTURE_OVERVIEW_PATH)
+    [request] = ai.bodies(LECTURE_OVERVIEW.path)
     assert request["admin"] == [ADMIN_LINE] * len(CHUNK_FIRSTS)
     assert request["lecturer_notes"] == [f"הערה {first}" for first in CHUNK_FIRSTS]
     saved = client.get(f"/lectures/{lecture_id}/analysis").json()["summary"]

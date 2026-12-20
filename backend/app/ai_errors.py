@@ -11,3 +11,7 @@ class AIServiceBadOutput(Exception):
 
 class AIServiceRejected(AIServiceBadOutput):
     """AI service refused a valid request with 400 (live mode without an OpenRouter key)."""
+
+
+class AIRouteMismatch(TypeError):
+    """A backend call sent a body that is not its AI route's request model (a programming error)."""

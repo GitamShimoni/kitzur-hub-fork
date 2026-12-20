@@ -5,12 +5,12 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from kitzur_contracts.ai_routes import LECTURE_CARDS
 from kitzur_contracts.card_quality import OFFLINE_CHOICE_OPTIONS
 from kitzur_contracts.enums import QuestionSource
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
-from app.ai_lecture import LECTURE_CARDS_PATH
 from app.models.lecture_analysis import RadarHit
 from app.models.question import Question
 from tests.fake_ai import use_ai
@@ -170,7 +170,7 @@ def test_generation_adds_grounded_cards_and_keeps_existing_ones(
         ("cards_written", {"cards": 2}),
         ("practice_generated", {"lecture_id": lecture_id, "cards_saved": 2}),
     ]
-    [request] = ai.bodies(LECTURE_CARDS_PATH)
+    [request] = ai.bodies(LECTURE_CARDS.path)
     assert (request["count"], request["answer_types"]) == (2, ["choice"])
     assert (request["sections"], request["radar_hits"]) == ([], [])
     assert [s["segment_index"] for s in request["segments"]] == [0, 1, 2, 3, 4]
@@ -228,7 +228,7 @@ def test_a_long_lecture_sends_its_radar_hits_first(client: TestClient, course_id
     job = _generate(client, course_id, ai, CHOICE_ONLY)
 
     assert job["status"] == "done", job["error"]
-    [request] = ai.bodies(LECTURE_CARDS_PATH)
+    [request] = ai.bodies(LECTURE_CARDS.path)
     sent = [s["segment_index"] for s in request["segments"]]
     assert {HIT_SEGMENT - 1, HIT_SEGMENT, HIT_SEGMENT + 1} <= set(sent)
     assert len(sent) < LONG_SEGMENTS

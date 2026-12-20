@@ -5,8 +5,8 @@ import json
 import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from kitzur_contracts.ai_routes import EMBEDDINGS, RERANK
 
-from app.ai_client import EMBEDDINGS_PATH, RERANK_PATH
 from tests.fake_ai import GOOD, ndjson, use_ai
 
 QUESTION = "מה זה Docker?"
@@ -49,9 +49,9 @@ class FakeAI:
         """Route by path like the real service."""
         if request.url.path == "/health":
             return httpx.Response(200, json={"status": "ok"})
-        if request.url.path == EMBEDDINGS_PATH:
+        if request.url.path == EMBEDDINGS.path:
             return httpx.Response(200, json={"enabled": False, "model": "test", "vectors": []})
-        if request.url.path == RERANK_PATH:
+        if request.url.path == RERANK.path:
             return httpx.Response(200, json={"enabled": False, "model": "test", "scores": []})
         self.calls.append((request.url.path, json.loads(request.content)))
         if request.url.path == "/answer/general":

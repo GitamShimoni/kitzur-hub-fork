@@ -5,7 +5,7 @@ from pathlib import Path
 from threading import Lock
 
 import httpx
-from app.ai_client import HEALTH_PATH
+from kitzur_contracts.ai_routes import HEALTH
 
 from evals import messages
 from evals.recording_files import LINE_BREAK, RecordingError, RecordingKey, read_recording
@@ -55,7 +55,7 @@ class ReplayTransport(CaseTransport):
         Raises:
             ReplayError: The pipeline made more calls than recorded, or a different one.
         """
-        if request.url.path == HEALTH_PATH:
+        if request.url.path == HEALTH.path:
             return httpx.Response(httpx.codes.OK, json=HEALTHY)
         content = request.read()
         with self._lock:

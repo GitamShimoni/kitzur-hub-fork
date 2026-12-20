@@ -5,11 +5,11 @@ from collections.abc import Callable
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from kitzur_contracts.ai_routes import EXAM_GENERATE
 from kitzur_contracts.mock_exams import ExamWarningCode
 from sqlmodel import Session, col, select
 
 from app import messages
-from app.ai_client import EXAM_GENERATE_PATH
 from app.events import FailureReason
 from app.job_payloads import GenerateMockExamInput
 from app.models.job import JobKind
@@ -44,21 +44,21 @@ class CutShortAI(ExamAI):
         self, ai: ExamAI, number: int, at_call: Callable[[], httpx.Response | None]
     ) -> None:
         """Take over the queues of ``ai``; a None from ``at_call`` lets the call be answered."""
-        super().__init__(ai.queues[EXAM_GENERATE_PATH], ai.queues["/exams/solve-parts"])
+        super().__init__(ai.queues[EXAM_GENERATE.path], ai.queues["/exams/solve-parts"])
         self.number = number
         self.at_call = at_call
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         """Interfere with the chosen generation call only."""
         response = super().__call__(request)
-        if request.url.path == EXAM_GENERATE_PATH and self.generations == self.number:
+        if request.url.path == EXAM_GENERATE.path and self.generations == self.number:
             return self.at_call() or response
         return response
 
     @property
     def generations(self) -> int:
         """How many generation calls were made."""
-        return len(self.bodies(EXAM_GENERATE_PATH))
+        return len(self.bodies(EXAM_GENERATE.path))
 
 
 def _saved(client: TestClient) -> tuple[list[MockExam], list[str]]:

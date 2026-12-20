@@ -10,17 +10,17 @@ from typing import Any
 import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from kitzur_contracts.ai_routes import (
+    LECTURE_CARDS,
+    LECTURE_OVERVIEW,
+    LECTURE_RADAR,
+    LECTURE_SUMMARY,
+    LECTURE_TASKS,
+)
 from kitzur_contracts.enums import SpeakerRole
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from app.ai_lecture import (
-    LECTURE_CARDS_PATH,
-    LECTURE_OVERVIEW_PATH,
-    LECTURE_RADAR_PATH,
-    LECTURE_SUMMARY_PATH,
-    LECTURE_TASKS_PATH,
-)
 from app.models.lecture import Lecture, Segment, SourceFormat
 from tests.fake_ai import ndjson, use_ai
 
@@ -175,11 +175,11 @@ class LectureAI:
         """Queue the streams of consecutive calls per endpoint."""
         self.by_first = summary if isinstance(summary, dict) else {}
         self.queues = {
-            LECTURE_RADAR_PATH: radar,
-            LECTURE_SUMMARY_PATH: summary if isinstance(summary, list) else [],
-            LECTURE_OVERVIEW_PATH: overviews or [overview()],
-            LECTURE_CARDS_PATH: cards,
-            LECTURE_TASKS_PATH: tasks or [],
+            LECTURE_RADAR.path: radar,
+            LECTURE_SUMMARY.path: summary if isinstance(summary, list) else [],
+            LECTURE_OVERVIEW.path: overviews or [overview()],
+            LECTURE_CARDS.path: cards,
+            LECTURE_TASKS.path: tasks or [],
         }
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.lock = threading.Lock()
@@ -191,7 +191,7 @@ class LectureAI:
         body = json.loads(request.content)
         with self.lock:
             self.calls.append((request.url.path, body))
-            if request.url.path == LECTURE_SUMMARY_PATH and self.by_first:
+            if request.url.path == LECTURE_SUMMARY.path and self.by_first:
                 content = self.by_first[body["segments"][0]["segment_index"]]
             else:
                 content = self.queues[request.url.path].pop(0)
