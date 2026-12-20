@@ -13,7 +13,11 @@ contract field or limit, run `scripts/impact.sh <name>` to list every file that 
 | Mock exams | `contracts/kitzur_contracts/mock_exams.py`, `exam_stream.py`, `templates.py` | `ai-service/app/agents/exam_generate.py`, `exam_solve.py`, `exam_prompts.py` | `backend/app/pipelines/mock_exam/`, `backend/app/routers/mock_exams.py` | `frontend/src/components/exams/`, `src/pages/ExamsPage.tsx` | `frontend/tests/mockExamFixtures.ts`, `evals/recordings/mock_exam/` |
 | Ask a question | `contracts/kitzur_contracts/search.py` | `ai-service/app/agents/general.py`, `retrieval.py` | `backend/app/pipelines/ask_lecture.py`, `backend/app/search/` | `frontend/src/components/AskWorkspace.tsx`, `src/pages/AskPage.tsx` | `evals/recordings/ask/` |
 | Job queue and throttle | `contracts/kitzur_contracts/enums.py` | - | `backend/app/queue/`, `backend/app/worker.py`, `backend/app/routers/jobs.py` | `frontend/src/components/JobProgressCard.tsx` | backend queue tests |
+| Backend to AI service calls | `contracts/kitzur_contracts/ai_routes.py` | `ai-service/app/main.py`, `retrieval.py` | `backend/app/ai_client.py`, `ai_lecture.py`, `ai_mode_calls.py`, `ai_wire.py` | - | `ai-service/tests/test_routes_contract.py`, `backend/tests/test_ai_route_bodies.py` |
 
 Shared plumbing: API types come from `scripts/sync_api.sh` (`frontend/openapi.json`,
 `frontend/src/api/schema.d.ts`); Hebrew labels live in `frontend/src/i18n/locales/he.ts`; design
-tokens in `frontend/src/app/tokens.css`; migrations in `backend/migrations/versions/`.
+tokens in `frontend/src/app/tokens.css`; migrations in `backend/migrations/versions/`. A new AI service
+endpoint goes into `ai_routes.py` first. Values copied by hand across services or into the proxy
+configs are checked by `scripts/tests/test_hand_copies.py`; app imports outside the runtime
+dependencies by `scripts/runtime_deps.py`.
