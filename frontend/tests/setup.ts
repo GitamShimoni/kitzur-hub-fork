@@ -9,6 +9,13 @@ import { afterAll, afterEach, beforeAll } from "vitest";
 import { server } from "./msw/server";
 
 /**
+ * How long findBy and waitFor keep looking. The 1 s default is shorter than a cold lazy route
+ * takes to render under load, which made `ask-lecture.test.tsx` fail inside a full
+ * `scripts/check_all.sh` run and pass alone. Waits end as soon as the element shows.
+ */
+const ASYNC_UTIL_TIMEOUT_MS = 4000;
+
+/**
  * Make Request send jsdom FormData uploads with their real bytes and file names.
  *
  * Developer note: Vitest copies jsdom FormData into Node's FormData as nameless blobs,
@@ -106,6 +113,7 @@ function keepInDump(node: Node) {
 const PAGE_CONTENT = "main";
 
 configure({
+  asyncUtilTimeout: ASYNC_UTIL_TIMEOUT_MS,
   getElementError: (message, container) => {
     const dom = prettyDOM(
       container.querySelector(PAGE_CONTENT) ?? container,
