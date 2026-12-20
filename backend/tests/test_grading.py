@@ -197,3 +197,38 @@ def test_question_points_without_choose_k() -> None:
     """Every top-level part counts when choose_k is not set."""
     parts = [PartSpec.model_validate(CHOICE), PartSpec.model_validate(NUMBER)]
     assert question_points(parts, None) == 10
+
+
+def test_a_wrong_choice_or_final_answer_earns_nothing() -> None:
+    """Wrong answers score zero points, not the part's points and not one point.
+
+    Developer note: mutation testing showed every test checked only ``correct``, so a grader
+    that gave full or partial points to a wrong answer still passed.
+    """
+    wrong_choice = grade_leaf(
+        PartSpec.model_validate(CHOICE), ANSWER.validate_python(choice("a", 0))
+    )
+    wrong_final = grade_leaf(
+        PartSpec.model_validate(NUMBER), ANSWER.validate_python(final("b", "20"))
+    )
+    assert (wrong_choice.correct, wrong_choice.earned) == (False, 0.0)
+    assert (wrong_final.correct, wrong_final.earned) == (False, 0.0)
+
+
+def test_a_choice_index_one_past_the_options_is_an_error() -> None:
+    """``chosen_index == len(options)`` names no option, so it is refused like any other."""
+    part = PartSpec.model_validate(CHOICE)
+    with pytest.raises(GradingError) as raised:
+        grade_leaf(part, ANSWER.validate_python(choice("a", len(CHOICE["options"]))))
+    assert raised.value.problem.code is GradingErrorCode.CHOICE_OUT_OF_RANGE
+
+
+def test_a_rubric_exactly_at_the_pass_mark_passes() -> None:
+    """Earning exactly half the part's points is a pass; the boundary is inclusive."""
+    halves = [
+        {"id": "first", "text": "First half", "points": 2},
+        {"id": "second", "text": "Second half", "points": 2},
+    ]
+    part = PartSpec.model_validate({**RUBRIC, "rubric": halves})
+    result = grade_leaf(part, ANSWER.validate_python(rubric("c", "first")))
+    assert (result.earned, result.correct) == (2.0, True)
