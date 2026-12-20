@@ -58,6 +58,8 @@ MANY_SEGMENTS = 50
 HOLD_SECONDS = 0.05
 # How long a fake call waits for another call before giving up.
 WAIT_SECONDS = 2.0
+# How long the first chunk calls wait for a full wave; the test fails if it never fills.
+WAVE_WAIT_SECONDS = 10.0
 # Nine long segments fill a chunk, so 120 need more chunks than SUMMARY_CHUNK_MAX (12) allows.
 TOO_MANY_SEGMENTS = 120
 # How long the first chunk calls hold their slots while the radar call fails beside them.
@@ -185,11 +187,26 @@ def test_chunk_calls_run_at_most_four_at_once(client: TestClient, course_id: int
     """A long lecture's chunks overlap, but never more than the parallel limit."""
     engine = engine_of(client)
     lecture_id = add_transcript(engine, course_id, _long_rows(MANY_SEGMENTS))
-    ai = EchoAI()
+    full = threading.Event()
+
+    def wait_for_a_full_wave() -> None:
+        """Hold the first calls until the limit is in flight, so the overlap never rests on timing.
+
+        Developer note: with only HOLD_SECONDS of overlap, a loaded machine started the threads
+        too far apart and saw 3 at once, failing a correct pipeline.
+        """
+        with ai.lock:
+            in_flight = ai.running
+        if in_flight >= SUMMARY_PARALLEL_CALLS:
+            full.set()
+        full.wait(timeout=WAVE_WAIT_SECONDS)
+
+    ai = EchoAI(wait_for_a_full_wave)
 
     job = analyze(client, lecture_id, ai)
 
     assert job["status"] == "done", job["error"]
+    assert full.is_set()
     assert ai.most == SUMMARY_PARALLEL_CALLS
     assert ai.bodies(LECTURE_CARDS.path) == []
 
