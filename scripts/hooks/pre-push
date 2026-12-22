@@ -1,0 +1,30 @@
+#!/bin/sh
+# Block a push unless the pushed commit passed `scripts/check_all.sh push`: everything CI runs,
+# e2e and pr included (about 3 minutes). A tree that already passed is pushed at once.
+# Enabled by `git config core.hooksPath scripts/hooks` (check_all.sh sets it on any run).
+# Clear Git's hook env so git commands inside the checks (such as git init in a test) use their own cwd.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+ZERO=0000000000000000000000000000000000000000
+LOG="$(git rev-parse --path-format=absolute --git-common-dir)/kitzur-gate/pre-push.log"
+mkdir -p "$(dirname "$LOG")"
+HEAD_SHA="$(git rev-parse HEAD)"
+while read -r local_ref local_sha remote_ref remote_sha; do
+  # A deleted branch pushes no code.
+  [ "$local_sha" = "$ZERO" ] && continue
+  tree="$(git rev-parse "$local_sha^{tree}")"
+  scripts/check_all.sh verified "$tree" && continue
+  if [ "$local_sha" != "$HEAD_SHA" ] || [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+    echo "pre-push: $local_ref ($(git rev-parse --short "$local_sha")) never passed the gate." >&2
+    echo "Check it out with a clean tree, run scripts/check_all.sh push, then push again." >&2
+    exit 1
+  fi
+  echo "pre-push: running scripts/check_all.sh push for $local_ref (log: $LOG)" >&2
+  if ! scripts/check_all.sh push </dev/null >"$LOG" 2>&1; then
+    # Failing steps with the end of their output, then the summary; passing steps stay out.
+    grep -v '^PASS ' "$LOG" >&2
+    echo "pre-push: fix the checks above, commit, and push again (CI would fail the same way)." >&2
+    exit 1
+  fi
+  tail -n 1 "$LOG" >&2
+done
+exit 0

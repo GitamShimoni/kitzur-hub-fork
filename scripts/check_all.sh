@@ -7,6 +7,8 @@
 #   scripts/check_all.sh backend      one section: backend | ai-service | contracts | frontend | repo | e2e
 #   scripts/check_all.sh pr           commit messages; in CI also PR title and body, and gate files listed
 #   scripts/check_all.sh drills       failure drills on a throwaway Compose stack (not part of "all")
+#   scripts/check_all.sh push         everything CI runs, e2e and pr included (the pre-push hook)
+#   scripts/check_all.sh verified T   exit 0 when tree T already passed the push gate
 #
 # Local runs stay quiet on pass (one line per step) and print full output on failure.
 # Set VERBOSE=1 (or CI=true) to stream every step's output.
@@ -16,6 +18,13 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FAILED=()
 CHANGED_FILES=""
+# Extra runs each new or changed unit test file must pass in the push gate: an order or timing
+# dependence that a single run hides shows up on the second run (seconds, unlike e2e repeats).
+UNIT_REPEAT=2
+# More changed unit test files than this means a wide change: the suite already ran each once.
+UNIT_REPEAT_MAX_FILES=8
+# Pass stamps live in the git dir (shared by every worktree), never in the tree.
+GATE_DIR="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/kitzur-gate"
 if [[ -z "${CI:-}" && -z "${VERBOSE:-}" ]]; then
   # Local output is read by people and agents: short pytest tracebacks, and summary lines wide
   # enough to keep the error message (pytest cuts them to 80 columns when not on a terminal).
@@ -63,7 +72,9 @@ show_failure() {
 
 needs_uv_sync() {
   # Skip redundant uv sync locally when the venv exists and dependency files did not change.
+  # The push gate already ran a locked sync for every project before its sections started.
   local svc="$1"
+  [[ "$MODE" == push ]] && return 1
   [[ -n "${CI:-}" ]] && return 0
   [[ ! -d "$ROOT/$svc/.venv" && -z "${UV_PROJECT_ENVIRONMENT:-}" ]] && return 0
   git -C "$ROOT" status --porcelain -- "$svc/pyproject.toml" "$svc/uv.lock" contracts/pyproject.toml 2>/dev/null | grep -q .
@@ -137,9 +148,30 @@ frontend() {
   step frontend "typecheck (tsc -b)" npm run typecheck
   [[ "$MODE" == fast ]] && return
   step frontend "unit tests" npm test
+  [[ "$MODE" == push ]] && changed_unit_tests
   step frontend "build" npm run build
   step frontend "generated API types match openapi.json" \
     bash -c 'npm run gen:api && git diff --exit-code src/api/schema.d.ts src/api/generated.ts'
+}
+
+changed_unit_tests() {
+  # Run each new or changed unit test file UNIT_REPEAT more times (the push gate's flake guard).
+  local base file files=()
+  base="$(git -C "$ROOT" merge-base HEAD origin/main 2>/dev/null)" || return 0
+  while IFS= read -r file; do
+    files+=("${file#frontend/}")
+  done < <({
+    git -C "$ROOT" diff --name-only "$base" -- frontend/tests
+    git -C "$ROOT" ls-files --others --exclude-standard -- frontend/tests
+  } | grep -E '\.test\.tsx?$' | sort -u)
+  ((${#files[@]})) || return 0
+  if ((${#files[@]} > UNIT_REPEAT_MAX_FILES)); then
+    printf 'SKIP  frontend: unit test flake guard (%d changed files, over %d)\n' \
+      "${#files[@]}" "$UNIT_REPEAT_MAX_FILES"
+    return 0
+  fi
+  step frontend "changed unit tests x$((UNIT_REPEAT + 1)) (flake guard)" \
+    npx vitest run "${files[@]}" --repeats "$UNIT_REPEAT" --bail 1
 }
 
 repo() {
@@ -257,10 +289,47 @@ all_sections() {
   run_parallel backend ai_service_only contracts_only frontend repo
 }
 
+tree_if_clean() {
+  # Print HEAD's tree when the working tree has no changes at all, else print nothing.
+  [[ -z "$(git -C "$ROOT" status --porcelain --untracked-files=all)" ]] || return 0
+  git -C "$ROOT" rev-parse 'HEAD^{tree}'
+}
+
+push_gate() {
+  # Everything CI runs (the ci and pr workflows), with a locked uv sync per project as CI does
+  # (about 0.1 s when nothing changed, and it fails when uv.lock no longer matches pyproject.toml),
+  # and every section at once: the load brings out timing races that the slower CI runner hits.
+  # A pass on a clean tree is stamped, so pushing the same tree again costs nothing.
+  local tree svc
+  tree="$(tree_if_clean)"
+  for svc in backend ai-service contracts; do
+    step "$svc" "uv sync --locked" uv sync --locked
+  done
+  run_parallel backend ai_service_only contracts_only frontend repo e2e pr
+  ((${#FAILED[@]})) && return
+  if [[ -n "$tree" && "$(tree_if_clean)" == "$tree" ]]; then
+    mkdir -p "$GATE_DIR"
+    : >"$GATE_DIR/pass-$tree"
+    printf 'Stamped tree %s: a push of this tree skips the gate.\n' "${tree:0:12}"
+  else
+    printf 'Not stamped: the tree had uncommitted changes, so the push runs the gate again.\n'
+  fi
+}
+
 ai_service_only() { python_service ai-service; }
 contracts_only() { python_service contracts; }
 
 MODE="${1:-all}"
+if [[ "$MODE" == verified ]]; then
+  [[ -n "${2:-}" && -f "$GATE_DIR/pass-$2" ]]
+  exit
+fi
+# The hooks are the gate: a clone or worktree that runs any check gets them, so an agent in a
+# fresh checkout cannot push without the pre-push gate.
+if [[ -z "${CI:-}" && "$(git -C "$ROOT" config core.hooksPath)" != scripts/hooks ]]; then
+  git -C "$ROOT" config core.hooksPath scripts/hooks
+  printf 'hooks: enabled scripts/hooks (pre-commit, commit-msg, pre-push)\n'
+fi
 case "$MODE" in
   all) all_sections ;;
   fast) fast ;;
@@ -270,6 +339,7 @@ case "$MODE" in
   repo) repo ;;
   e2e) e2e ;;
   pr) pr ;;
+  push) push_gate ;;
   drills) drills ;;
   *) echo "unknown section: $MODE" >&2; exit 2 ;;
 esac

@@ -115,8 +115,8 @@ Code that breaks one of these is not done, even when tests pass.
   Before creating a branch, check its base PR with `gh pr list --state all`; the owner merges fast.
 - **Iterate with targeted tests:** `scripts/test.sh <test files>` picks the runner and folder, prints
   one line on pass and a trimmed report on fail. Grep `frontend/tests/` and `frontend/e2e/` for
-  changed labels, roles or routes. Run `scripts/check_all.sh fast` before each `git commit`, the full
-  `scripts/check_all.sh` (and `e2e`) once at the end.
+  changed labels, roles or routes. Run `scripts/check_all.sh fast` before each `git commit`, and
+  `scripts/check_all.sh push` (all of CI, e2e and pr included; pre-push runs it) once at the end.
 - **Guards:** every new guard gets a "break it on purpose" check (remove it once, confirm the
   targeted test fails, restore it) and is proven on the old code it should catch.
 - **Git and PRs:** one stage = one branch (`ex<N>/<stage>-<topic>`) = one small PR, one `git worktree`

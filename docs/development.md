@@ -17,7 +17,7 @@ cd frontend && npm ci && npm run dev           # app on http://localhost:5173 (p
 
 The database is created at `backend/data/app.db` and seeded on first start with the EASS course itself: its first two real lectures (anonymized), 15 practice questions (12 on the lectures and 3 course-level showcase questions that use every stimulus kind and answer type) and its four deadlines. It also gets a fully synthetic "אלגוריתמים 1 (דמו)" course (`backend/app/seed_data/algorithms1/`): three short Hebrew lectures (dynamic programming and knapsack, graphs and MST, Huffman and KMP), one synthetic past exam (2026, semester B, moed A) and its confirmed exam template, so the template page works without uploading anything. No real exam text is used.
 
-After cloning, enable the commit message guard once: `git config core.hooksPath scripts/hooks`.
+The git hooks (`scripts/hooks`: commit message guard, fast checks before a commit, the push gate before a push) turn on the first time any `scripts/check_all.sh` runs in a clone, or by hand with `git config core.hooksPath scripts/hooks`.
 
 ## Backend container alone
 
@@ -63,6 +63,7 @@ All CI checks in one command (quiet on pass; `VERBOSE=1` for full output):
 ```bash
 scripts/check_all.sh            # backend, ai-service, contracts, frontend, repo checks and offline evals
 scripts/check_all.sh e2e        # Playwright end-to-end run
+scripts/check_all.sh push       # the push gate: every CI and pr check at once (pre-push hook)
 scripts/check_all.sh drills     # failure drills on a throwaway stack (see runbook.md)
 scripts/worktree_setup.sh       # fast worktree bootstrap (hooks, cloned node_modules, offline uv sync)
 scripts/sync_api.sh             # export openapi.json, regenerate frontend API types/constants, stage all 3
@@ -106,6 +107,8 @@ npm run e2e                       # starts a fresh backend (own SQLite file) and
 **backend**, **ai-service** and **contracts** (pytest, Ruff), **frontend** (Biome, typecheck, Vitest, build), **repo** (style and standards checks, offline evals) and **e2e** (Playwright).
 It also fails when `frontend/openapi.json` or `src/api/schema.d.ts` is out of date with the backend code. CI uses no secrets and no real model (`AI_MODEL` stays `test`).
 The Docker build is not in CI.
+
+The pre-push hook runs `scripts/check_all.sh push` and blocks the push when it fails. The gate runs a locked `uv sync` per project as CI does, then every section of both workflows at once, e2e and pr included (the load brings out timing races the slower CI runner hits), runs each new or changed unit test file two more times, and stamps a passing clean tree in `.git/kitzur-gate/`, so pushing the same tree again is instant. The Claude Code Stop hook will not let an agent finish while commits that are not on the remote lack that stamp.
 
 
 Every guard in the code was removed once to prove a test catches it: see [guards.md](guards.md).
