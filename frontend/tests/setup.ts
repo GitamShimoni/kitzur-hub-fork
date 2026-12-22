@@ -4,9 +4,16 @@
 import "@testing-library/jest-dom/vitest";
 import { File as NodeFile } from "node:buffer";
 import { createRequire } from "node:module";
+import { notifications } from "@mantine/notifications";
 import { cleanup, configure, prettyDOM } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import { server } from "./msw/server";
+
+// findBy* and waitFor give up after 1 s by default. Under load (the parallel gate, a 2-core CI
+// runner) a render after a mocked fetch can take longer, and a correct test fails on timing alone:
+// CI run 93 on main and 7 tests in a loaded local run did. Waiting longer costs nothing when the
+// element is already there, so only a real bug reaches the limit.
+configure({ asyncUtilTimeout: 5_000 });
 
 /**
  * Make Request send jsdom FormData uploads with their real bytes and file names.
@@ -125,6 +132,9 @@ configure({
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 afterEach(() => {
   cleanup();
+  // The toast store is global: an error toast (autoClose false) left by one test fills the
+  // visible limit, so the next test's toast waits in the queue and never renders.
+  notifications.clean();
   localStorage.clear();
   server.resetHandlers();
 });

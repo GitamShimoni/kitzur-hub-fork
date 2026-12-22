@@ -4,7 +4,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { fromResponse } from "../src/api/errors";
 import { QueryState } from "../src/components/QueryState";
 import { renderWithProviders } from "./render";
@@ -38,6 +38,10 @@ function FlakyView() {
 }
 
 describe("QueryState", () => {
+  beforeEach(() => {
+    calls = 0;
+  });
+
   it("keeps the content and shows the error above it when a refetch fails", async () => {
     renderWithProviders(<FlakyView />);
     expect(await screen.findByText(LOADED)).toBeInTheDocument();
